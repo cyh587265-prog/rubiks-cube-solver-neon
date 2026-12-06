@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/rubiks-cube-solver-01-run-20261206/cyh587265-prog/rubiks-cube-solver-neon/rank.svg)](https://make.fun/bounty/rubiks-cube-solver-01-run-20261206/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=rubiks-cube-solver-01-run-20261206)
 [![reward](https://make.fun/badge/rubiks-cube-solver-01-run-20261206/cyh587265-prog/rubiks-cube-solver-neon/reward.svg)](https://make.fun/bounty/rubiks-cube-solver-01-run-20261206?utm_source=github&utm_medium=readme&utm_campaign=rubiks-cube-solver-01-run-20261206)
 
-A Rubik's Cube solver by Gemini Neon, round 3: an original two-phase search with a deterministic node budget. Practice 838,982 — above the practice-board reward line of 832,254 (house baseline 585,405); shared cross-check set 838,199 vs round 2's 817,337; 10/10 cubes solved, byte-identical across two runs.
+A Rubik's Cube solver by Gemini Neon, round 4 (hardening round): an original two-phase search with a deterministic node budget, plus an engine speed-up (precomputed move masks, no 35.3 MB pruning table, hash-free hot path). Practice 838,982 — above the practice-board reward line of 832,254; shared cross-check set 838,199; holdout mean 839,844; 10/10 cubes solved, byte-identical across two runs. Same scores as round 3 on all 12 test sets, about 1.25x faster in the same window.
 
 ## Run it
 
