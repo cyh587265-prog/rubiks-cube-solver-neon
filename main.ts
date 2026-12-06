@@ -1522,7 +1522,7 @@ function enumShiftRange(depth: number, k: number, lastFace: number): void {
 
 interface Task { k: number; minD1: number; maxD1: number; sharded: boolean; nViews: number; minH0?: number; maxH0?: number; stage?: number; }
 interface CubeView { dir: number; invSym: number; cp: Int8Array; co: Int8Array; ep: Int8Array; eo: Int8Array; }
-interface CubeJob { cube: Cube; views: CubeView[]; best: number[] | null; bestLen: number; taskIdx: number; vi: number; m0: number; spent: number; }
+interface CubeJob { cube: Cube; views: CubeView[]; best: number[] | null; bestLen: number; taskIdx: number; vi: number; m0: number; spent: number; did143First: boolean; }
 
 const TASK_PLAN: readonly Task[] = [
   // Stage 11: Ultra-fast D <= 11, k=0..3 (~10ms/cube)
@@ -1537,13 +1537,13 @@ const TASK_PLAN: readonly Task[] = [
   { k: 4, minD1: 0,  maxD1: 8,  sharded: true,  nViews: 6, stage: 12 },
   { k: 0, minD1: 12, maxD1: 12, sharded: false, nViews: 6, stage: 12 },
   { k: 5, minD1: 0,  maxD1: 7,  sharded: true,  nViews: 6, stage: 12 },
-  // Stage 13: Complete D = 13 across k=0..5 (exact R3 order)
+  // Stage 13: D = 13 across k=0..5 (k=2,3,4,5 unstratified; defer high-slack d1-h0>=4 on k=0,1)
   { k: 3, minD1: 10, maxD1: 10, sharded: true,  nViews: 6, stage: 13 },
   { k: 2, minD1: 11, maxD1: 11, sharded: true,  nViews: 6, stage: 13 },
-  { k: 1, minD1: 12, maxD1: 12, sharded: true,  nViews: 6, stage: 13 },
+  { k: 1, minD1: 12, maxD1: 12, sharded: true,  nViews: 6, minH0: 9,  maxH0: 12, stage: 13 },
   { k: 4, minD1: 9,  maxD1: 9,  sharded: true,  nViews: 6, stage: 13 },
   { k: 5, minD1: 8,  maxD1: 8,  sharded: true,  nViews: 6, stage: 13 },
-  { k: 0, minD1: 13, maxD1: 13, sharded: true,  nViews: 6, stage: 13 },
+  { k: 0, minD1: 13, maxD1: 13, sharded: true,  nViews: 6, minH0: 10, maxH0: 12, stage: 13 },
   // Stage 141: D = 14 PASS 1a high-ROI core (k=4 3.2M, k=3 4.7M, k=2 5.5M, k=1 5.5M)
   { k: 4, minD1: 10, maxD1: 10, sharded: true,  nViews: 6, minH0: 10, maxH0: 12, stage: 141 },
   { k: 3, minD1: 11, maxD1: 11, sharded: true,  nViews: 6, minH0: 10, maxH0: 12, stage: 141 },
@@ -1551,6 +1551,9 @@ const TASK_PLAN: readonly Task[] = [
   { k: 1, minD1: 13, maxD1: 13, sharded: true,  nViews: 6, minH0: 10, maxH0: 12, stage: 141 },
   // Stage 1415: D = 14 PASS 1b (k=5 7.6M/hit; len>=19 runs before len=18 Stage 13, len=18 runs after all k=1..4)
   { k: 5, minD1: 9,  maxD1: 9,  sharded: true,  nViews: 6, minH0: 9,  maxH0: 9,  stage: 1415 },
+  // Stage 135: Deferred Stage 13 high-slack tail (d1-h0>=4 on k=1,0)
+  { k: 1, minD1: 12, maxD1: 12, sharded: true,  nViews: 6, minH0: 0,  maxH0: 8,  stage: 135 },
+  { k: 0, minD1: 13, maxD1: 13, sharded: true,  nViews: 6, minH0: 0,  maxH0: 9,  stage: 135 },
   // Stage 142: D = 14 PASS 2 (h0==9 for k=2,3,1,4 + h0==8 for k=5 -> ~94% of ALL D=14!)
   { k: 2, minD1: 12, maxD1: 12, sharded: true,  nViews: 6, minH0: 9,  maxH0: 9,  stage: 142 },
   { k: 3, minD1: 11, maxD1: 11, sharded: true,  nViews: 6, minH0: 9,  maxH0: 9,  stage: 142 },
@@ -1574,8 +1577,24 @@ const TASK_PLAN: readonly Task[] = [
   { k: 1, minD1: 14, maxD1: 14, sharded: true,  nViews: 6, minH0: 10, maxH0: 12, stage: 15 },
 ];
 
+const IDX_142_START = TASK_PLAN.findIndex((t) => t.stage === 142);
+const IDX_143_START = TASK_PLAN.findIndex((t) => t.stage === 143);
+const IDX_144_START = TASK_PLAN.findIndex((t) => t.stage === 144);
+
+function advanceTask(job: CubeJob): void {
+  job.taskIdx++;
+  if (job.taskIdx === IDX_142_START && job.bestLen >= 19 && !job.did143First) {
+    job.did143First = true;
+    job.taskIdx = IDX_143_START;
+  } else if (job.taskIdx === IDX_144_START && job.did143First) {
+    job.taskIdx = IDX_142_START;
+  } else if (job.taskIdx === IDX_143_START && job.did143First) {
+    job.taskIdx = IDX_144_START;
+  }
+}
+
 function makeCubeJob(cube: Cube): CubeJob {
-  if (cube.isSolved()) return { cube, views: [], best: [], bestLen: 0, taskIdx: TASK_PLAN.length, vi: 0, m0: 0, spent: 0 };
+  if (cube.isSolved()) return { cube, views: [], best: [], bestLen: 0, taskIdx: TASK_PLAN.length, vi: 0, m0: 0, spent: 0, did143First: false };
   const invCube = invertCube(cube);
   const views: CubeView[] = [];
   for (let dir = 0; dir < 2; dir++) {
@@ -1589,22 +1608,23 @@ function makeCubeJob(cube: Cube): CubeJob {
       });
     }
   }
-  return { cube, views, best: null, bestLen: 23, taskIdx: 0, vi: 0, m0: 0, spent: 0 };
+  return { cube, views, best: null, bestLen: 23, taskIdx: 0, vi: 0, m0: 0, spent: 0, did143First: false };
 }
 
 function runOneTaskUnit(job: CubeJob, maxWork: number): number {
   if (job.bestLen <= 14 || job.taskIdx >= TASK_PLAN.length) return 0;
   const task = TASK_PLAN[job.taskIdx];
-  if (task.k + task.minD1 >= job.bestLen) { job.taskIdx++; job.vi = 0; job.m0 = 0; return 0; }
+  if (task.k + task.minD1 >= job.bestLen) { advanceTask(job); job.vi = 0; job.m0 = 0; return 0; }
 
   const v = job.views[job.vi];
   gDir = v.dir; gInvSym = v.invSym; gK = task.k; gMinD1 = task.minD1; gMaxD1 = task.maxD1;
   gMinH0 = task.minH0 ?? 0; gMaxH0 = task.maxH0 ?? 12;
   gBest = job.best; gBestLen = job.bestLen; gSpent = 0; gLimit = maxWork; gStop = false;
+  let taskDone = false;
 
   if (!task.sharded) {
     job.vi++;
-    if (job.vi === task.nViews) { job.vi = 0; job.taskIdx++; }
+    if (job.vi === task.nViews) { job.vi = 0; taskDone = true; }
     shCp[0].set(v.cp); shCo[0].set(v.co); shEp[0].set(v.ep); shEo[0].set(v.eo);
     if (task.k === 0) {
       let slMask = 0, fl = 0;
@@ -1627,7 +1647,7 @@ function runOneTaskUnit(job: CubeJob, maxWork: number): number {
   } else if (task.k === 0) {
     const m0 = job.m0;
     job.vi++;
-    if (job.vi === task.nViews) { job.vi = 0; job.m0++; if (job.m0 === 18) { job.m0 = 0; job.taskIdx++; } }
+    if (job.vi === task.nViews) { job.vi = 0; job.m0++; if (job.m0 === 18) { job.m0 = 0; taskDone = true; } }
     let slMask = 0, fl = 0;
     for (let j = 0; j < 11; j++) { if (v.ep[j] >= 8) slMask |= (1 << j); fl = (fl << 1) | v.eo[j]; }
     if (v.ep[11] >= 8) slMask |= (1 << 11);
@@ -1647,7 +1667,7 @@ function runOneTaskUnit(job: CubeJob, maxWork: number): number {
   } else if (task.k === 1) {
     const fi = job.m0;
     job.vi++;
-    if (job.vi === task.nViews) { job.vi = 0; job.m0++; if (job.m0 === 4) { job.m0 = 0; job.taskIdx++; } }
+    if (job.vi === task.nViews) { job.vi = 0; job.m0++; if (job.m0 === 4) { job.m0 = 0; taskDone = true; } }
     const m0 = NON2_CW[fi];
     const mcp = mCp[m0], mco = mCo[m0], mep = mEp[m0], meo = mEo[m0];
     const dstCp = shCp[1], dstCo = shCo[1], dstEp = shEp[1], dstEo = shEo[1];
@@ -1676,7 +1696,7 @@ function runOneTaskUnit(job: CubeJob, maxWork: number): number {
     const topMoves = NEXT1[6];
     const m0 = topMoves[job.m0];
     job.vi++;
-    if (job.vi === task.nViews) { job.vi = 0; job.m0++; if (job.m0 === topMoves.length) { job.m0 = 0; job.taskIdx++; } }
+    if (job.vi === task.nViews) { job.vi = 0; job.m0++; if (job.m0 === topMoves.length) { job.m0 = 0; taskDone = true; } }
     const mcp = mCp[m0], mco = mCo[m0], mep = mEp[m0], meo = mEo[m0];
     const dstCp = shCp[1], dstCo = shCo[1], dstEp = shEp[1], dstEo = shEo[1];
     for (let j = 0; j < 8; j++) { const s = v.cp[j]; dstCp[j] = mcp[s]; dstCo[j] = MOD3[mco[s] + v.co[j]]; }
@@ -1686,6 +1706,7 @@ function runOneTaskUnit(job: CubeJob, maxWork: number): number {
   }
 
   job.best = gBest; job.bestLen = gBestLen; job.spent += gSpent;
+  if (taskDone) advanceTask(job);
   return gSpent;
 }
 
@@ -1719,16 +1740,23 @@ function roiOf(len: number, stage: number): number {
     if (len === 17) return 0.03;
     return 0.0015;
   }
+  if (stage === 135) { // Deferred Stage 13 high-slack tail (d1-h0>=4 on k=1,0)
+    if (len >= 20) return 8.0;
+    if (len === 19) return 2.15;
+    if (len === 18) return 0.50;
+    if (len === 17) return 0.025;
+    return 0.0012;
+  }
   if (stage === 142) { // D=14 Pass 2 (next ~27% of D=14 in ~27M)
-    if (len >= 20) return 6.0;
-    if (len === 19) return 1.2;
+    if (len >= 20) return 4.0;
+    if (len === 19) return 1.10;
     if (len === 18) return 0.35;
     if (len === 17) return 0.015;
     return 0.001;
   }
-  if (stage === 143) { // D=14 Pass 3 low-h0 tail (~7.4M total)
-    if (len >= 20) return 4.0;
-    if (len === 19) return 1.10;
+  if (stage === 143) { // D=14 Pass 3 low-h0 tail (~7.4M total; runs before 142 for len>=19)
+    if (len >= 20) return 6.0;
+    if (len === 19) return 1.25;
     if (len === 18) return 0.22;
     if (len === 17) return 0.008;
     return 0.0005;
@@ -1747,7 +1775,7 @@ function roiOf(len: number, stage: number): number {
   return 0.001;
 }
 
-const TOTAL_WORK_BUDGET = 175000000;
+const TOTAL_WORK_BUDGET = 130000000;
 
 function solveSet(cubes: Cube[]): CubeJob[] {
   const jobs = cubes.map(makeCubeJob);
@@ -1758,7 +1786,7 @@ function solveSet(cubes: Cube[]): CubeJob[] {
       budgetLeft -= runOneTaskUnit(job, budgetLeft);
     }
     if (job.best === null) {
-      job.bestLen = 30; job.taskIdx = 0; job.vi = 0; job.m0 = 0;
+      job.bestLen = 30; job.taskIdx = 0; job.vi = 0; job.m0 = 0; job.did143First = false;
       while (job.best === null && job.taskIdx < TASK_PLAN.length) runOneTaskUnit(job, 6_000_000);
     }
   }
